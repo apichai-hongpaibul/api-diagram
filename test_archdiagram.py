@@ -107,6 +107,69 @@ def test_container_title_rendered():
     os.remove(path)
 
 
+def test_collision_detected():
+    d = Diagram()
+    d.add_box("a", 1, 1, 2, 2, ["A"])
+    d.add_box("b", 2, 1, 2, 2, ["B"])
+    errors = d.validate()
+    assert any("overlaps" in e for e in errors), errors
+
+
+def test_off_slide_detected():
+    d = Diagram()
+    d.add_box("a", 13.0, 7.2, 1.0, 1.0, ["A"])
+    errors = d.validate()
+    assert any("off-slide" in e for e in errors), errors
+
+
+def test_non_orthogonal_detected():
+    d = Diagram()
+    d.add_box("a", 1, 1, 1, 1, ["A"])
+    d.add_box("b", 4, 1, 1, 1, ["B"])
+    d.add_edge("a", "b", waypoints=[(2.0, 1.5), (3.0, 2.2), (4.0, 1.5)])
+    errors = d.validate()
+    assert any("non-orthogonal" in e for e in errors), errors
+
+
+def test_arrow_tip_off_target_detected():
+    d = Diagram()
+    d.add_box("a", 1, 1, 1, 1, ["A"])
+    d.add_box("b", 4, 1, 1, 1, ["B"])
+    d.add_edge("a", "b", waypoints=[(2.0, 1.5), (4.5, 1.5)])
+    errors = d.validate()
+    assert any("arrow tip" in e for e in errors), errors
+
+
+def test_shared_segment_detected():
+    d = Diagram()
+    d.add_box("a", 1, 1, 1, 1, ["A"])
+    d.add_box("b", 4, 1, 1, 1, ["B"])
+    path = [(2.0, 1.5), (3.0, 1.5), (4.0, 1.5)]
+    d.add_edge("a", "b", waypoints=path)
+    d.add_edge("a", "b", waypoints=path)
+    errors = d.validate()
+    assert any("shares a segment" in e for e in errors), errors
+
+
+def test_waypoint_collision_detected():
+    d = Diagram()
+    d.add_box("a", 1, 1, 1, 1, ["A"])
+    d.add_box("b", 4, 1, 1, 1, ["B"])
+    d.add_box("c", 2.5, 1, 1, 1, ["C"])
+    d.add_edge("a", "b", waypoints=[(2.0, 1.5), (3.0, 1.5), (4.0, 1.5)])
+    errors = d.validate()
+    assert any("crosses interior" in e or "lies inside" in e for e in errors), errors
+
+
+def test_container_exempt_from_collision():
+    d = Diagram()
+    d.add_container("c", 2.5, 1, 1, 3, title="Group")
+    d.add_box("a", 1, 1.8, 1, 1, ["A"])
+    d.add_box("b", 4, 1.8, 1, 1, ["B"])
+    d.add_edge("a", "b")
+    assert d.validate() == [], d.validate()
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_") and callable(fn):

@@ -409,20 +409,122 @@ class Diagram:
             h.set("len", "med")
         return shape
 
-    # --- placeholders filled in later tasks ------------------------------
-    def _route_edge(self, edge, placed, page):           # Task 5
+    def _on_boundary(self, el, x, y, eps=0.02):
+        l, t, r, b = self.rect(el)
+        return ((abs(x - l) <= eps and t - eps <= y <= b + eps) or
+                (abs(x - r) <= eps and t - eps <= y <= b + eps) or
+                (abs(y - t) <= eps and l - eps <= x <= r + eps) or
+                (abs(y - b) <= eps and l - eps <= x <= r + eps))
+
+    def _inside(self, el, x, y, eps=None):
+        if eps is None:
+            eps = self._EPS
+        l, t, r, b = self.rect(el)
+        return l + eps < x < r - eps and t + eps < y < b - eps
+
+    def _segment_hits(self, el, seg):
+        """True if the axis-aligned segment crosses the interior of el."""
+        (x1, y1), (x2, y2) = seg
+        l, t, r, b = self.rect(el)
+        if x1 == x2:
+            if not (l + self._EPS < x1 < r - self._EPS):
+                return False
+            return min(y1, y2) < b - self._EPS and max(y1, y2) > t + self._EPS
+        if y1 == y2:
+            if not (t + self._EPS < y1 < b - self._EPS):
+                return False
+            return min(x1, x2) < r - self._EPS and max(x1, x2) > l + self._EPS
+        return True  # diagonal: caller flags orthogonality too
+
+    def _validate_edge(self, edge, points, page):
+        errors = []
+        if len(points) < 2:
+            errors.append("edge has fewer than 2 points")
+            return errors
+        for i in range(len(points) - 1):
+            (x1, y1), (x2, y2) = points[i], points[i + 1]
+            if x1 != x2 and y1 != y2:
+                errors.append("non-orthogonal segment %s -> %s" % (points[i], points[i + 1]))
+        for x, y in points:
+            if (x < -1e-6 or y < -1e-6 or
+                    x > self.slide_w + 1e-6 or y > self.slide_h + 1e-6):
+                errors.append("point (%.2f,%.2f) is off-slide" % (x, y))
+        try:
+            src = self.element(edge.from_id)
+            dst = self.element(edge.to_id)
+        except DiagramError as exc:
+            errors.append(str(exc))
+            return errors
+        if not self._on_boundary(src, *points[0]):
+            errors.append("start point %s not on source %r boundary"
+                          % (points[0], edge.from_id))
+        if not self._on_boundary(dst, *points[-1]):
+            errors.append("arrow tip %s not on target %r boundary"
+                          % (points[-1], edge.to_id))
+        for el in self._obstacles(page):
+            for seg in self._segments_of(points):
+                if self._segment_hits(el, seg):
+                    errors.append("segment %s crosses interior of %r" % (seg, el.id))
+            for x, y in points[1:-1]:
+                if self._inside(el, x, y):
+                    errors.append("point (%.2f,%.2f) lies inside %r" % (x, y, el.id))
+        return errors
+
+    def _route_edge(self, edge, placed, page):           # kept simple here; Task 5 upgrades it
+        if edge.points is not None:
+            return [tuple(p) for p in edge.points]
+        if edge.waypoints is not None:
+            return [tuple(p) for p in edge.waypoints]
+        return self._auto_route(edge, placed, page)      # Task 5 implements
+
+    def _auto_route(self, edge, placed, page):           # placeholder, Task 5
         raise NotImplementedError
 
-    def _validate_page(self, page):                      # Task 4
-        raise NotImplementedError
+    def _validate_page(self, page):
+        errors = []
+        elements = list(page["boxes"].values()) + list(page["labels"].values())
+        for el in elements:
+            l, t, r, b = self.rect(el)
+            if (l < -1e-6 or t < -1e-6 or
+                    r > self.slide_w + 1e-6 or b > self.slide_h + 1e-6):
+                errors.append("%s %r is off-slide (%.2f,%.2f,%.2f,%.2f)"
+                              % (self._kind(el), el.id, l, t, r, b))
+        for i in range(len(elements)):
+            for j in range(i + 1, len(elements)):
+                a, b_el = elements[i], elements[j]
+                l1, t1, r1, b1 = self.rect(a)
+                l2, t2, r2, b2 = self.rect(b_el)
+                if (l1 < r2 - self._EPS and l2 < r1 - self._EPS and
+                        t1 < b2 - self._EPS and t2 < b1 - self._EPS):
+                    errors.append("%s %r overlaps %s %r"
+                                  % (self._kind(a), a.id, self._kind(b_el), b_el.id))
+        placed = []
+        for edge in page["edges"]:
+            try:
+                points = self._route_edge(edge, placed, page)
+            except DiagramError as exc:
+                errors.append("%s: %s" % (edge.id, exc))
+                continue
+            for e in self._validate_edge(edge, points, page):
+                errors.append("%s: %s" % (edge.id, e))
+            for seg in self._segments_of(points):
+                for other in placed:
+                    if self._segments_overlap(seg, other):
+                        errors.append("%s: shares a segment with another edge" % edge.id)
+            placed.extend(self._segments_of(points))
+        return errors
 
-    def validate(self):                                  # Task 4
-        raise NotImplementedError
-
-    def _render_edge(self, slide, edge, points):         # Task 5
-        raise NotImplementedError
+    def validate(self):
+        errors = []
+        for i, page in enumerate(self._pages, start=1):
+            for e in self._validate_page(page):
+                errors.append("slide %d: %s" % (i, e))
+        return errors
 
     def save(self, path):
+        errors = self.validate()
+        if errors:
+            raise DiagramError("\n".join(errors))
         prs = Presentation()
         prs.slide_width = Inches(self.slide_w)
         prs.slide_height = Inches(self.slide_h)
@@ -434,7 +536,9 @@ class Diagram:
                 self._render_box(slide, box)
             for label in page["labels"].values():
                 self._render_label(slide, label)
+            placed = []
             for edge in page["edges"]:
-                points = self._route_edge(edge, [], page)
+                points = self._route_edge(edge, placed, page)
                 self._render_edge(slide, edge, points)
+                placed.extend(self._segments_of(points))
         prs.save(path)
