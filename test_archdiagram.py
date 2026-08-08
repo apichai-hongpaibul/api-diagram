@@ -86,8 +86,9 @@ def test_route_absolute_coordinates():
     root = prs.slides[0]._element
     ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main",
           "p": "http://schemas.openxmlformats.org/presentationml/2006/main"}
-    off = root.find(".//p:spPr/a:xfrm/a:off", ns)
-    path_el = root.find(".//p:spPr/a:custGeom/a:pathLst/a:path", ns)
+    spPr = root.find(".//p:spPr[a:custGeom]", ns)
+    off = spPr.find("a:xfrm/a:off", ns)
+    path_el = spPr.find("a:custGeom/a:pathLst/a:path", ns)
     pt = path_el.findall("./a:lnTo/a:pt", ns)[-1]
     abs_x = int(off.get("x")) + int(pt.get("x"))
     abs_y = int(off.get("y")) + int(pt.get("y"))
@@ -168,6 +169,72 @@ def test_container_exempt_from_collision():
     d.add_box("b", 4, 1.8, 1, 1, ["B"])
     d.add_edge("a", "b")
     assert d.validate() == [], d.validate()
+
+
+def test_route_around_blocker():
+    d = Diagram()
+    d.add_box("a", 1, 3, 1, 1, ["A"])
+    d.add_box("b", 8, 3, 1, 1, ["B"])
+    d.add_box("wall", 4, 2, 2, 3, ["W"])
+    d.add_edge("a", "b")
+    assert d.validate() == [], d.validate()
+
+
+def test_no_clean_route_raises():
+    d = Diagram()
+    d.add_box("a", 1, 3, 1, 1, ["A"])
+    d.add_box("b", 8, 3, 1, 1, ["B"])
+    d.add_box("wall", 4, 0, 2, 8, ["W"])
+    d.add_edge("a", "b")
+    assert_raises(DiagramError, lambda: d.save(_tmp_path()))
+
+
+def test_forced_ports():
+    d = Diagram()
+    d.add_box("a", 1, 1, 2, 2, ["A"])
+    d.add_box("b", 4, 3, 2, 2, ["B"])
+    d.add_edge("a", "b", from_port="bottom")
+    assert d.validate() == [], d.validate()
+
+
+def test_waypoints_override():
+    d = Diagram()
+    d.add_box("a", 1, 1, 1, 1, ["A"])
+    d.add_box("b", 4, 1, 1, 1, ["B"])
+    d.add_edge("a", "b", waypoints=[(2.0, 1.5), (2.0, 2.5), (4.0, 2.5), (4.0, 1.5)])
+    assert d.validate() == [], d.validate()
+
+
+def test_points_override_skips_routing():
+    d = Diagram()
+    d.add_box("a", 1, 1, 1, 1, ["A"])
+    d.add_box("b", 4, 1, 1, 1, ["B"])
+    d.add_edge("a", "b", points=[(2.0, 1.5), (3.0, 1.5), (3.0, 2.5), (4.0, 2.5), (4.0, 1.5)])
+    assert d.validate() == [], d.validate()
+
+
+def test_edge_label_rendered():
+    path = _tmp_path()
+    d = Diagram()
+    d.add_box("a", 1, 1, 1, 1, ["A"])
+    d.add_box("b", 4, 1, 1, 1, ["B"])
+    d.add_edge("a", "b", label="hello label")
+    d.save(path)
+    prs = Presentation(path)
+    xml = prs.slides[0]._element.xml
+    assert "hello label" in xml
+    os.remove(path)
+
+
+def test_stack_align_helpers():
+    d = Diagram()
+    assert d.stack_v(1.0, 1.0, [1, 1, 1], gap=0.2) == [(1.0, 1.0), (1.0, 2.2), (1.0, 3.4)]
+    assert d.stack_h(2.0, 0.5, [1, 1], gap=0.1) == [(0.5, 2.0), (1.6, 2.0)]
+    d.add_box("x", 0, 0, 1, 1, ["X"])
+    d.add_box("y", 2, 2, 1, 1, ["Y"])
+    d.align(["x", "y"], top=3.0)
+    assert d.element("x").top == 3.0
+    assert d.element("y").top == 3.0
 
 
 if __name__ == "__main__":

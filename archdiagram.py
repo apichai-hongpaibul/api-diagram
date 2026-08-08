@@ -271,7 +271,7 @@ class Diagram:
         out = []
         y = start_y
         for h in heights:
-            out.append((x, y))
+            out.append((x, round(y, 4)))
             y += h + gap
         return out
 
@@ -280,7 +280,7 @@ class Diagram:
         out = []
         x = start_x
         for w in widths:
-            out.append((x, y))
+            out.append((round(x, 4), y))
             x += w + gap
         return out
 
@@ -477,8 +477,129 @@ class Diagram:
             return [tuple(p) for p in edge.waypoints]
         return self._auto_route(edge, placed, page)      # Task 5 implements
 
-    def _auto_route(self, edge, placed, page):           # placeholder, Task 5
-        raise NotImplementedError
+    def _side_points(self, el, side):
+        """Candidate exit/entry points on the requested side(s) of el (absolute inches)."""
+        l, t, r, b = self.rect(el)
+        ys = [(t + b) / 2] if b - t < 0.31 else [t + 0.15, (t + b) / 2, b - 0.15]
+        xs = [(l + r) / 2] if r - l < 0.31 else [l + 0.15, (l + r) / 2, r - 0.15]
+        pts = []
+        if side in ("auto", "right"):
+            pts += [(r, y) for y in ys]
+        if side in ("auto", "left"):
+            pts += [(l, y) for y in ys]
+        if side in ("auto", "top"):
+            pts += [(x, t) for x in xs]
+        if side in ("auto", "bottom"):
+            pts += [(x, b) for x in xs]
+        return pts
+
+    def _candidate_offsets(self, page):
+        xs = {0.0, self.slide_w}
+        ys = {0.0, self.slide_h}
+        for el in self._obstacles(page):
+            l, t, r, b = self.rect(el)
+            xs.update((l - 0.15, l, r, r + 0.15))
+            ys.update((t - 0.15, t, b, b + 0.15))
+        return sorted(xs), sorted(ys)
+
+    def _straight_paths(self, edge, src, dst):
+        paths = []
+        l1, t1, r1, b1 = self.rect(src)
+        l2, t2, r2, b2 = self.rect(dst)
+
+        def overlap(a1, a2, c1, c2):
+            lo, hi = max(a1, c1), min(a2, c2)
+            return (lo, hi) if hi - lo > 0.01 else None
+
+        ov = overlap(t1, b1, t2, b2)
+        if r1 <= l2 and ov:
+            y = (ov[0] + ov[1]) / 2
+            paths.append([(r1, y), (l2, y)])
+        if r2 <= l1 and ov:
+            y = (ov[0] + ov[1]) / 2
+            paths.append([(l1, y), (r2, y)])
+        ov = overlap(l1, r1, l2, r2)
+        if b1 <= t2 and ov:
+            x = (ov[0] + ov[1]) / 2
+            paths.append([(x, b1), (x, t2)])
+        if b2 <= t1 and ov:
+            x = (ov[0] + ov[1]) / 2
+            paths.append([(x, t1), (x, b2)])
+        return paths
+
+    def _bend_paths(self, edge, src, dst, xs, ys):
+        paths = []
+        for s in self._side_points(src, edge.from_port):
+            for e in self._side_points(dst, edge.to_port):
+                x1, y1 = s
+                x2, y2 = e
+                paths.append([(x1, y1), (x1, y2), (x2, y2)])  # V-H (1 bend)
+                paths.append([(x1, y1), (x2, y1), (x2, y2)])  # H-V (1 bend)
+                for mx in xs:
+                    paths.append([(x1, y1), (mx, y1), (mx, y2), (x2, y2)])  # H-V-H
+                for my in ys:
+                    paths.append([(x1, y1), (x1, my), (x2, my), (x2, y2)])  # V-H-V
+        return paths
+
+    def _auto_route(self, edge, placed, page):
+        src = self.element(edge.from_id)
+        dst = self.element(edge.to_id)
+        xs, ys = self._candidate_offsets(page)
+        candidates = self._straight_paths(edge, src, dst)
+        candidates += self._bend_paths(edge, src, dst, xs, ys)
+        best = None
+        best_len = None
+        for path in candidates:
+            if self._validate_edge(edge, path, page):
+                continue
+            if any(self._segments_overlap(seg, other)
+                   for seg in self._segments_of(path)
+                   for other in placed):
+                continue
+            length = sum(abs(x2 - x1) + abs(y2 - y1)
+                         for (x1, y1), (x2, y2) in self._segments_of(path))
+            if best is None or length < best_len:
+                best, best_len = path, length
+        if best is None:
+            raise DiagramError("no clean orthogonal route from %r to %r"
+                               % (edge.from_id, edge.to_id))
+        return best
+
+    def _render_edge(self, slide, edge, points):
+        self._draw_polyline(slide, points, edge.color, edge.width,
+                            arrow_start=edge.both_ends, arrow_end=True)
+        if edge.label:
+            self._render_edge_label(slide, edge, points)
+
+    def _render_edge_label(self, slide, edge, points):
+        segs = self._segments_of(points)
+        if not segs:
+            return
+        horizontal = [s for s in segs if s[0][1] == s[1][1]]
+        if horizontal:
+            (x1, y1), (x2, y2) = max(horizontal, key=lambda s: abs(s[0][0] - s[1][0]))
+            cx, cy = (x1 + x2) / 2, y1
+        else:
+            (x1, y1), (x2, y2) = max(segs, key=lambda s: abs(s[0][1] - s[1][1]))
+            cx, cy = x1 + 0.3, (y1 + y2) / 2
+        w = 0.11 * len(edge.label) + 0.35
+        h = 0.28
+        shape = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE,
+                                       Inches(cx - w / 2), Inches(cy - h / 2),
+                                       Inches(w), Inches(h))
+        shape.fill.solid()
+        shape.fill.fore_color.rgb = WHITE
+        shape.line.color.rgb = GRAY
+        shape.line.width = Pt(0.5)
+        tf = shape.text_frame
+        tf.word_wrap = True
+        p = tf.paragraphs[0]
+        p.text = edge.label
+        p.font.size = Pt(8)
+        p.font.name = FONT_EN
+        p.font.color.rgb = BLACK
+        p.alignment = PP_ALIGN.CENTER
+        return shape
 
     def _validate_page(self, page):
         errors = []
