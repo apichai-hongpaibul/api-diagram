@@ -68,9 +68,50 @@ def build_architecture_slide(d):
                 0.4, 7.15, 12.5, 0.3, font_size=7, color=BLACK)
 
 
+def build_activity_slide(d):
+    d.add_label("title2", "Multi-Athena /check - Async Webhook Activity",
+                0.4, 0.1, 12.5, 0.5, font_size=20, bold=True, color=BLACK)
+
+    d.add_container("athena_lane", 0.4, 0.7, 12.5, 2.6, title="Athena Team",
+                    fill=GREEN_TINT, border_color=GREEN)
+    d.add_container("ai_lane", 0.4, 3.5, 12.5, 3.0, title="AI Team (Fraud)",
+                    fill=RED_TINT, border_color=AI_RED)
+
+    d.add_box("athena_check", 1.0, 1.2, 2.2, 1.1,
+              ["Athena POS", "POST /api/v1/check"], fill=GREEN, border_color=GREEN)
+    d.add_box("athena_webhook", 10.2, 1.2, 2.3, 1.1,
+              ["Athena POS", "webhook receiver"], fill=GREEN, border_color=GREEN)
+    d.add_box("fraud_api", 2.6, 4.0, 2.0, 1.2, ["Fraud API", "/api/v1/check"],
+              fill=AI_RED, border_color=AI_RED)
+    d.add_box("queue", 5.2, 4.0, 1.6, 1.2, ["Queue"], fill=AI_RED, border_color=AI_RED)
+    d.add_box("worker", 7.2, 4.0, 2.2, 1.2,
+              ["Background Worker", "Rule + Anomaly"], fill=AI_RED, border_color=AI_RED)
+    d.add_box("dispatcher", 10.2, 4.0, 2.3, 1.2, ["Webhook Dispatcher"],
+              fill=AI_RED, border_color=AI_RED)
+
+    d.add_edge("athena_check", "fraud_api", label="POST /api/v1/check \u00b7 via Kong",
+               waypoints=[(3.2, 1.75), (3.2, 4.0)])
+    d.add_edge("fraud_api", "athena_check", label='200 {"status":"ok"}',
+               waypoints=[(3.9, 4.0), (3.9, 1.4), (3.2, 1.4)])
+    d.add_edge("fraud_api", "queue", label="push (async)")
+    d.add_edge("queue", "worker")
+    d.add_edge("worker", "dispatcher", label="fraud detected")
+    d.add_edge("dispatcher", "athena_webhook", label="POST /alert (HMAC)",
+               waypoints=[(10.8, 4.0), (10.8, 2.3)])
+    d.add_edge("athena_webhook", "dispatcher", label="200 {received}",
+               waypoints=[(11.8, 2.3), (11.8, 4.0)])
+
+    d.add_label("footnote2",
+                "Retry: +30s, +2m, +5m, +10m \u2192 dead-letter   \u00b7   "
+                "HMAC-signed   \u00b7   webhook_id idempotency",
+                0.4, 6.85, 12.5, 0.35, font_size=7, color=BLACK)
+
+
 if __name__ == "__main__":
     d = Diagram(background=SLIDE_BG)
     build_architecture_slide(d)
+    d.add_slide()
+    build_activity_slide(d)
     out = "output/Athena_AI_Fraud_Deck.pptx"
     d.save(out)
     print("Saved: %s" % out)

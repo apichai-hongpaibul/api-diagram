@@ -226,6 +226,18 @@ def test_edge_label_rendered():
     os.remove(path)
 
 
+def test_edges_resolve_within_own_slide():
+    d = Diagram()
+    d.add_box("a", 1, 1, 1, 1, ["A"])
+    d.add_box("b", 10, 1, 1, 1, ["B"])
+    d.add_edge("a", "b")
+    d.add_slide()
+    d.add_box("a", 5, 5, 1, 1, ["A2"])
+    d.add_box("b", 6, 5, 1, 1, ["B2"])
+    d.add_edge("a", "b")
+    assert d.validate() == [], d.validate()
+
+
 def test_stack_align_helpers():
     d = Diagram()
     assert d.stack_v(1.0, 1.0, [1, 1, 1], gap=0.2) == [(1.0, 1.0), (1.0, 2.2), (1.0, 3.4)]

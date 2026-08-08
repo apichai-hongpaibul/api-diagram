@@ -237,6 +237,13 @@ class Diagram:
         raise DiagramError("unknown element id %r" % (eid,))
 
     @staticmethod
+    def _page_element(page, eid):
+        for key in ("boxes", "labels", "containers"):
+            if eid in page[key]:
+                return page[key][eid]
+        raise DiagramError("unknown element id %r" % (eid,))
+
+    @staticmethod
     def _kind(el):
         if isinstance(el, Box):
             return "box"
@@ -450,8 +457,8 @@ class Diagram:
                     x > self.slide_w + 1e-6 or y > self.slide_h + 1e-6):
                 errors.append("point (%.2f,%.2f) is off-slide" % (x, y))
         try:
-            src = self.element(edge.from_id)
-            dst = self.element(edge.to_id)
+            src = self._page_element(page, edge.from_id)
+            dst = self._page_element(page, edge.to_id)
         except DiagramError as exc:
             errors.append(str(exc))
             return errors
@@ -542,8 +549,8 @@ class Diagram:
         return paths
 
     def _auto_route(self, edge, placed, page):
-        src = self.element(edge.from_id)
-        dst = self.element(edge.to_id)
+        src = self._page_element(page, edge.from_id)
+        dst = self._page_element(page, edge.to_id)
         xs, ys = self._candidate_offsets(page)
         candidates = self._straight_paths(edge, src, dst)
         candidates += self._bend_paths(edge, src, dst, xs, ys)
