@@ -59,7 +59,11 @@ Deck decisions (grill round 2):
 - `Container(id, left, top, width, height, fill=None, border_color=None)` — group box; lines
   may cross its border (validated as a container, not an obstacle).
 - `Edge(from, to, label="", color=None, width=Pt(1.5), from_port="auto", to_port="auto",
-  waypoints=None)` — `waypoints` = manual orthogonal route override (absolute inches).
+  waypoints=None, points=None, both_ends=False)` — `waypoints` = manual orthogonal route
+  override (absolute inches); `points` = full custom polyline override (no port computation,
+  used for the v2 1:1 migration); `both_ends` renders arrowheads at both ends.
+- `Container(id, left, top, width, height, fill=None, border_color=None, title="")` — `title`
+  is a bold header rendered inside the container's top-left corner.
 
 ### `Diagram` builder
 
